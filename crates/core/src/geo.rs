@@ -38,6 +38,11 @@ fn distance_nm(lon_a: f64, lat_a: f64, lon_b: f64, lat_b: f64) -> f64 {
     2.0 * a.sqrt().atan2((1.0 - a).sqrt()) * R_NM
 }
 
+/// Great-circle distance between two points, in metres (`1852 m/NM`).
+pub(crate) fn distance_m(lon_a: f64, lat_a: f64, lon_b: f64, lat_b: f64) -> f64 {
+    distance_nm(lon_a, lat_a, lon_b, lat_b) * 1852.0
+}
+
 /// Densified great-circle line between two points.
 ///
 /// Returns `[lon, lat]` coordinate pairs with continuous longitude
