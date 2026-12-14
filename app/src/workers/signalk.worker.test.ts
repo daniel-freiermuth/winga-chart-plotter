@@ -190,3 +190,44 @@ describe('signalk worker → relay boundary (real WASM)', () => {
     expect(received).toEqual([['navigation.x', 7, 'T2']]);
   });
 });
+
+interface AisMessage { type: 'ais'; ids: string[] }
+
+describe('signalk worker AIS staleness (real WASM)', () => {
+  afterEach(async () => {
+    await send({ type: 'disconnect' }); // stops the client's timers
+    vi.useRealTimers();
+  });
+
+  it('clears the last AIS target once it is stale, even though the stream stays silent', async () => {
+    // A fresh client inside a (faked) Worker scope, so it gets its timer API:
+    // the WASM client resolves the scope as `self`, which in a real worker
+    // carries the global timer functions.
+    await send({ type: 'disconnect' });
+    vi.useFakeTimers();
+    vi.stubGlobal('WorkerGlobalScope', { [Symbol.hasInstance]: () => true });
+    const { setTimeout, clearTimeout, setInterval, clearInterval } = globalThis;
+    Object.assign(self, { setTimeout, clearTimeout, setInterval, clearInterval });
+    await send({ type: 'connect', url: 'ws://boat.test/signalk/v1/stream', serverGen: 1 });
+    socket().onopen?.({});
+    socket().receive(HELLO);
+
+    socket().receive({
+      context: 'vessels.urn:mrn:imo:mmsi:230000001',
+      updates: [{
+        timestamp: new Date().toISOString(),
+        values: [{ path: 'navigation.position', value: { longitude: 10, latitude: 59 } }],
+      }],
+    });
+    await vi.advanceTimersByTimeAsync(100); // past the AIS debounce
+    const aisMessages = (): AisMessage[] => postMessage.mock.calls
+      .map(([message]) => message as { type: string })
+      .filter((message): message is AisMessage => message.type === 'ais');
+    expect(aisMessages().at(-1)?.ids).toEqual(['urn:mrn:imo:mmsi:230000001']);
+
+    // No further frame: the receiver went quiet while the socket stays open.
+    await vi.advanceTimersByTimeAsync(11 * 60 * 1000);
+
+    expect(aisMessages().at(-1)?.ids).toEqual([]);
+  });
+});

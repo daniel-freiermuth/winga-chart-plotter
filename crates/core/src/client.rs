@@ -44,6 +44,10 @@ pub struct SignalKClient {
     /// Set by `reconnect()`: own-vessel state is held back until the new
     /// socket delivers an own-vessel delta (see `reconnect`).
     awaiting_own_delta: Rc<Cell<bool>>,
+    /// Periodic stale sweep, so AIS targets expire without incoming messages;
+    /// kept alive here, its interval cleared by `close()`.
+    _ais_sweep: Closure<dyn FnMut()>,
+    ais_sweep_handle: Option<i32>,
 }
 
 #[wasm_bindgen]
@@ -76,6 +80,11 @@ impl SignalKClient {
         const AIS_DEBOUNCE_MS: i32 = 50;
         const AIS_MAX_INTERVAL_MS: f64 = 500.0;
         const AIS_STALE_MS: f64 = 10.0 * 60.0 * 1000.0; // 10 minutes
+        // Stale sweep period: emits are otherwise driven only by incoming
+        // messages, so a silent stream (receiver unplugged, socket down) would
+        // keep the last snapshot on the chart forever instead of letting its
+        // targets go stale after AIS_STALE_MS.
+        const AIS_SWEEP_MS: i32 = 10_000;
 
         let ws = WebSocket::new(url)?;
 
@@ -183,6 +192,27 @@ impl SignalKClient {
                 *last_emit.borrow_mut() = now_ms;
             })
         };
+
+        // Stale sweep: re-emit (prune + stale filter) whenever no emit happened
+        // for a full sweep period. While messages flow it never fires an emit.
+        let ais_sweep = {
+            let emit = emit_ais.clone();
+            let last_emit = last_ais_emit.clone();
+            Closure::wrap(Box::new(move || {
+                if js_sys::Date::now() - *last_emit.borrow() >= f64::from(AIS_SWEEP_MS) {
+                    emit();
+                }
+            }) as Box<dyn FnMut()>)
+        };
+        let ais_sweep_handle = worker_scope().and_then(|scope| {
+            scope
+                .set_interval_with_callback_and_timeout_and_arguments_0(
+                    ais_sweep.as_ref().unchecked_ref(),
+                    AIS_SWEEP_MS,
+                )
+                .inspect_err(|err| log_err("SignalKClient: AIS stale sweep not started", err))
+                .ok()
+        });
 
         let on_message = Closure::wrap(Box::new(move |e: MessageEvent| {
             let Some(text) = e.data().as_string() else {
@@ -300,6 +330,8 @@ impl SignalKClient {
             on_close,
             last_vessel_state,
             awaiting_own_delta,
+            _ais_sweep: ais_sweep,
+            ais_sweep_handle,
         })
     }
 
@@ -348,6 +380,11 @@ impl SignalKClient {
         self.detach_handlers();
         // See `reconnect`: argument-less `close()` cannot throw.
         let _ = self.ws.close();
+        if let Some(handle) = self.ais_sweep_handle
+            && let Some(scope) = worker_scope()
+        {
+            scope.clear_interval_with_handle(handle);
+        }
     }
 
     /// Stop the current socket from reporting anything further.
