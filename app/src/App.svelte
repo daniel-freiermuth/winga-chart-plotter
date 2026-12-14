@@ -619,6 +619,24 @@
     void plotterExtensions.load(httpUrl);
   });
 
+  // init() checks the login only on page load / server switch. A token can expire
+  // (signalk-server default: 1 h) while the plotter stays open, so re-check it
+  // periodically and when the page becomes visible again.
+  $effect(() => {
+    const httpUrl = settings.signalkHttpUrl;
+    const AUTH_RECHECK_MS = 60_000;
+    const recheck = () => { void auth.revalidate(httpUrl); };
+    const timer = setInterval(recheck, AUTH_RECHECK_MS);
+    function onPageVisible(): void {
+      if (document.visibilityState === 'visible') recheck();
+    }
+    document.addEventListener('visibilitychange', onPageVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onPageVisible);
+    };
+  });
+
   pollVesselInfo({
     httpUrl: () => settings.signalkHttpUrl,
     fetchInfo: fetchVesselInfo,
