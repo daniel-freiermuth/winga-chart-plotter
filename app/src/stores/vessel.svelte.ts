@@ -83,4 +83,27 @@ function createVessel(): VesselStore {
   };
 }
 
+/** Own-vessel state as posted by the Signal K worker; absent and `null` both mean unknown. */
+export interface SkOwnState {
+  position?: VesselPosition | null;
+  cog?: number | null;
+  sog?: number | null;
+  heading?: number | null;
+}
+
+/**
+ * Signal K own-vessel state → store fix. A missing position (no fix, or cleared by a
+ * Signal K `null`) yields `position: null` rather than being skipped, so a lost fix
+ * removes the own-ship marker and the other fields still update.
+ */
+export function fixFromSk(state: SkOwnState): VesselState {
+  const pos = state.position;
+  return {
+    position: pos ? { longitude: pos.longitude, latitude: pos.latitude } : null,
+    cog: state.cog ?? null,
+    sog: state.sog ?? null,
+    heading: state.heading ?? null,
+  };
+}
+
 export const vessel = createVessel();

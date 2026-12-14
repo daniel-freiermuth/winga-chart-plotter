@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { flushSync } from 'svelte';
-import { vessel, type VesselState } from './vessel.svelte';
+import { vessel, fixFromSk, type VesselState } from './vessel.svelte';
 
 const NO_FIX: VesselState = { position: null, cog: null, sog: null, heading: null };
 
@@ -92,5 +92,18 @@ describe('vessel store', () => {
     vessel.setHeading(2);
     vessel.set(fixAt(12, 61));
     expect(snap).toEqual(fixAt(10, 59));
+  });
+});
+
+/**
+ * A Signal K `null` position (GPS fix lost) reaches App as a state without a
+ * position. It must clear the own-ship position while still applying the other
+ * fields — skipping the state would leave the last fix and its COG/SOG drawn.
+ */
+describe('fixFromSk', () => {
+  it('a state without a position clears the stored fix and applies heading', () => {
+    vessel.set(fixFromSk({ position: { longitude: 10, latitude: 59 }, cog: 1, sog: 2, heading: 0.5 }));
+    vessel.set(fixFromSk({ position: null, cog: null, heading: 1.5 }));
+    expect(vessel.snapshot()).toEqual({ position: null, cog: null, sog: null, heading: 1.5 });
   });
 });

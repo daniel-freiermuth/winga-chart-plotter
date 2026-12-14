@@ -2650,7 +2650,9 @@
     const ap    = settings.appearance;
     const zoom  = mapZoom;
     const projection = mapView.projection;
-    if (!map || !mapLoaded || !vessel.position) return;
+    // No position guard: when the fix is lost (Signal K `null`, server switch) the
+    // builder returns no layers, which removes the stale marker and predictor lines.
+    if (!map || !mapLoaded) return;
 
     ownVesselLayerGroup = buildOwnVesselLayers(ap, vessel, zoom, projection);
     flushLayers();
