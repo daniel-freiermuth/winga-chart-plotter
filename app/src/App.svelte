@@ -158,7 +158,7 @@
   import WidgetPanel from './components/WidgetPanel.svelte';
   import WidgetPlaceholder from './components/WidgetPlaceholder.svelte';
   import ExtPanel from './components/ExtPanel.svelte';
-  import { vessel } from './stores/vessel.svelte';
+  import { vessel, fixFromSk } from './stores/vessel.svelte';
   import { settings, SPLIT_RATIO_MIN, SPLIT_RATIO_MAX, type SettingsTab } from './stores/settings.svelte';
   import { panes, setPaneLayout, visiblePanesFor, type PaneState } from './stores/pane.svelte';
   import { startRulerSnapSync } from './lib/rulerSnap';
@@ -507,16 +507,11 @@
       const msg = e.data;
       if (msg.type === 'state') {
         if (msg.serverGen !== connection.serverGen) return;
-        const pos = msg.state.position;
-        if (settings.useGeoLocation) {
+        if (!settings.useGeoLocation) {
           // Geo mode: browser provides position/heading; SK course data is still used.
-        } else if (pos) {
-          vessel.set({
-            position: { longitude: pos.longitude, latitude: pos.latitude },
-            cog: msg.state.cog ?? null,
-            sog: msg.state.sog ?? null,
-            heading: msg.state.heading ?? null,
-          });
+          // Otherwise apply every SK state, including one without a position: a lost
+          // fix must clear the own-ship marker, not freeze it at the last location.
+          vessel.set(fixFromSk(msg.state));
         }
         // Update course/route regardless of geo mode — route is always from SK.
         route.update(settings.signalkHttpUrl, settings.useGeoLocation ? undefined : msg.state.course);

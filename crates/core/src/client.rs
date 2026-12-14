@@ -215,7 +215,9 @@ impl SignalKClient {
 
             // Always forward own-vessel state immediately — it's a single cheap struct.
             let state = own_state_due.then(|| extract_vessel_state(&storage_clone.borrow()));
-            if let Some(state) = state.filter(|s| s.position.is_some()) {
+            // Emitted with or without a position: a Signal K `null` position clears
+            // it, and the UI must see that (and keep receiving heading/course updates).
+            if let Some(state) = state {
                 // Only emit when something relevant actually changed — many incoming
                 // WebSocket messages are AIS deltas that don't touch own-vessel state.
                 let changed = last_vessel_state_clone.borrow().as_ref() != Some(&state);
