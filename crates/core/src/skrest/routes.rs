@@ -128,24 +128,15 @@ pub struct LonLat {
     pub lat: f64,
 }
 
-/// Earth radius in metres, expressed (as the original TS code does) via the
-/// nautical-mile conversion factor: `1852 m/NM * 3440.065 NM == R_earth`.
-const EARTH_RADIUS_M: f64 = 1852.0 * 3440.065;
-
-/// Great-circle distance along a polyline, summed leg-by-leg (haversine).
+/// Great-circle distance along a polyline, summed leg-by-leg.
 fn route_distance_m(waypoints: &[LonLat]) -> f64 {
-    let mut distance_m = 0.0;
-    for leg in waypoints.windows(2) {
-        let [a, b] = *leg else { continue };
-        let phi1 = a.lat.to_radians();
-        let phi2 = b.lat.to_radians();
-        let d_phi = (b.lat - a.lat).to_radians();
-        let d_lambda = (b.lon - a.lon).to_radians();
-        let h =
-            (d_phi / 2.0).sin().powi(2) + phi1.cos() * phi2.cos() * (d_lambda / 2.0).sin().powi(2);
-        distance_m += 2.0 * h.sqrt().atan2((1.0 - h).sqrt()) * EARTH_RADIUS_M;
-    }
-    distance_m
+    waypoints
+        .windows(2)
+        .filter_map(|leg| match *leg {
+            [a, b] => Some(crate::geo::distance_m(a.lon, a.lat, b.lon, b.lat)),
+            _ => None,
+        })
+        .sum()
 }
 
 /// Build the POST/PUT body for `resources/routes`.
@@ -861,5 +852,20 @@ mod tests {
         assert!(parse_route_record("{}").unwrap().is_empty());
         let err = parse_route_record("[]").unwrap_err();
         assert!(err.to_string().starts_with("Routes API parse error: "));
+    }
+
+    #[test]
+    fn route_distance_near_antipodal_is_finite() {
+        let d = route_distance_m(&[
+            LonLat {
+                lon: 0.0,
+                lat: 0.015,
+            },
+            LonLat {
+                lon: 180.0,
+                lat: -0.015,
+            },
+        ]);
+        assert!(d.is_finite() && (d - 20_015_000.0).abs() < 10_000.0, "{d}");
     }
 }
