@@ -25,7 +25,7 @@ test('a route save the server never answers times out into an error and re-enabl
   const port = await sk.start();
   try {
     await seedApp(page, { port });
-    // Saving needs a login; the mock 404s /auth/validate, so the stored token is kept.
+    // Saving needs a login; the mock 404s /skServer/loginStatus, so the stored token is kept.
     await page.addInitScript((serverBase) => {
       localStorage.setItem('sk-auth', JSON.stringify({ serverBase, token: 'e2e-token', username: 'e2e' }));
     }, `http://127.0.0.1:${String(port)}`);
