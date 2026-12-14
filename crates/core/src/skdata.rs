@@ -383,38 +383,60 @@ fn apply_leaf(
                 vessel.name = Some(s.to_string());
             }
         }
+        // A `null` value is how Signal K reports that a value has become
+        // unavailable (e.g. NMEA 2000 "data not available"): clear the field and
+        // its source rather than keeping the last number as if still current.
+        // A non-null value of the wrong shape is ignored.
         LeafKind::Position => {
-            if let Ok(p) = Position::deserialize(value) {
+            if value.is_null() {
+                // `position_timestamp_ms` is kept: it still bounds staleness
+                // pruning of the vessel, which is no longer drawn without a position.
+                vessel.nav.position = None;
+                vessel.nav.position_source = None;
+            } else if let Ok(p) = Position::deserialize(value) {
                 vessel.nav.position = Some(p);
                 vessel.nav.position_source = source.map(str::to_owned);
                 vessel.nav.position_timestamp_ms = timestamp_ms;
             }
         }
         LeafKind::Cog => {
-            if let Some(v) = value.as_f64() {
+            if value.is_null() {
+                vessel.nav.cog = None;
+                vessel.nav.cog_source = None;
+            } else if let Some(v) = value.as_f64() {
                 vessel.nav.cog = Some(v);
                 vessel.nav.cog_source = source.map(str::to_owned);
             }
         }
         LeafKind::Sog => {
-            if let Some(v) = value.as_f64() {
+            if value.is_null() {
+                vessel.nav.sog = None;
+                vessel.nav.sog_source = None;
+            } else if let Some(v) = value.as_f64() {
                 vessel.nav.sog = Some(v);
                 vessel.nav.sog_source = source.map(str::to_owned);
             }
         }
         LeafKind::Heading => {
-            if let Some(v) = value.as_f64() {
+            if value.is_null() {
+                vessel.nav.heading = None;
+                vessel.nav.heading_source = None;
+            } else if let Some(v) = value.as_f64() {
                 vessel.nav.heading = Some(v);
                 vessel.nav.heading_source = source.map(str::to_owned);
             }
         }
         LeafKind::RateOfTurn => {
-            if let Some(v) = value.as_f64() {
+            if value.is_null() {
+                vessel.nav.rate_of_turn = None;
+            } else if let Some(v) = value.as_f64() {
                 vessel.nav.rate_of_turn = Some(v);
             }
         }
         LeafKind::SpeedThroughWater => {
-            if let Some(v) = value.as_f64() {
+            if value.is_null() {
+                vessel.nav.speed_through_water = None;
+            } else if let Some(v) = value.as_f64() {
                 vessel.nav.speed_through_water = Some(v);
             }
         }
@@ -2179,5 +2201,114 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Apply `values_json` (a delta `values` array) to `ctx` in `storage`.
+    fn apply_values(storage: &mut Storage, ctx: &str, values_json: &str) {
+        let delta = format!(
+            r#"{{"context":"{ctx}","updates":[{{"$source":"x","timestamp":"2024-01-01T12:00:00.000Z","values":{values_json}}}]}}"#
+        );
+        apply_message(storage, &delta).unwrap();
+    }
+
+    #[test]
+    fn null_nav_scalar_clears_self_value_and_source() {
+        let mut storage = storage_with_self();
+        apply_values(
+            &mut storage,
+            SELF_CTX,
+            r#"[{"path":"navigation.position","value":{"latitude":60.0,"longitude":25.0}},
+                {"path":"navigation.courseOverGroundTrue","value":1.0},
+                {"path":"navigation.speedOverGround","value":5.0},
+                {"path":"navigation.headingTrue","value":2.0},
+                {"path":"navigation.rateOfTurn","value":0.1},
+                {"path":"navigation.speedThroughWater","value":4.0}]"#,
+        );
+        let state = extract_vessel_state(&storage);
+        assert!(state.position.is_some() && state.cog.is_some());
+        assert!(state.sog.is_some() && state.heading.is_some());
+
+        apply_values(
+            &mut storage,
+            SELF_CTX,
+            r#"[{"path":"navigation.position","value":null},
+                {"path":"navigation.courseOverGroundTrue","value":null},
+                {"path":"navigation.speedOverGround","value":null},
+                {"path":"navigation.headingTrue","value":null},
+                {"path":"navigation.rateOfTurn","value":null},
+                {"path":"navigation.speedThroughWater","value":null}]"#,
+        );
+        let state = extract_vessel_state(&storage);
+        assert!(state.position.is_none());
+        assert!(state.cog.is_none());
+        assert!(state.sog.is_none());
+        assert!(state.heading.is_none());
+        let nav = &storage.vessels[strip_vessels_prefix(SELF_CTX)].nav;
+        assert_eq!(nav.rate_of_turn, None);
+        assert_eq!(nav.speed_through_water, None);
+        assert_eq!(nav.position_source, None);
+        assert_eq!(nav.cog_source, None);
+        assert_eq!(nav.sog_source, None);
+        assert_eq!(nav.heading_source, None);
+    }
+
+    #[test]
+    fn null_nav_scalar_clears_ais_target_fields() {
+        const AIS_CTX: &str = "vessels.urn:mrn:imo:mmsi:111111111";
+        let mut storage = storage_with_self();
+        apply_values(
+            &mut storage,
+            AIS_CTX,
+            r#"[{"path":"navigation.position","value":{"latitude":60.0,"longitude":25.0}},
+                {"path":"navigation.courseOverGroundTrue","value":1.0},
+                {"path":"navigation.speedOverGround","value":5.0},
+                {"path":"navigation.headingTrue","value":2.0},
+                {"path":"navigation.rateOfTurn","value":0.1},
+                {"path":"navigation.speedThroughWater","value":4.0}]"#,
+        );
+        apply_values(
+            &mut storage,
+            AIS_CTX,
+            r#"[{"path":"navigation.courseOverGroundTrue","value":null},
+                {"path":"navigation.speedOverGround","value":null},
+                {"path":"navigation.headingTrue","value":null},
+                {"path":"navigation.rateOfTurn","value":null},
+                {"path":"navigation.speedThroughWater","value":null}]"#,
+        );
+        let now = 1704110400000.0 + 1000.0;
+        let targets = extract_ais_targets(&storage, now, 600_000.0);
+        assert_eq!(targets.len(), 1);
+        let t = &targets[0];
+        assert!(t.position.is_some());
+        assert_eq!(t.cog, None);
+        assert_eq!(t.sog, None);
+        assert_eq!(t.heading, None);
+        assert_eq!(t.rot, None);
+        assert_eq!(t.stw, None);
+
+        // A null position removes the target from the snapshot instead of
+        // drawing it at its last known location.
+        apply_values(
+            &mut storage,
+            AIS_CTX,
+            r#"[{"path":"navigation.position","value":null}]"#,
+        );
+        assert!(extract_ais_targets(&storage, now, 600_000.0).is_empty());
+    }
+
+    #[test]
+    fn non_null_non_number_nav_scalar_is_ignored() {
+        let mut storage = storage_with_self();
+        apply_values(
+            &mut storage,
+            SELF_CTX,
+            r#"[{"path":"navigation.speedOverGround","value":5.0}]"#,
+        );
+        apply_values(
+            &mut storage,
+            SELF_CTX,
+            r#"[{"path":"navigation.speedOverGround","value":"fast"}]"#,
+        );
+        assert_eq!(extract_vessel_state(&storage).sog, Some(5.0));
     }
 }
