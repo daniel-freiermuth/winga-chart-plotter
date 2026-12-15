@@ -2449,7 +2449,7 @@
     aisHotSnapshot = hotData;
     aisUploadTimestamp = uploadTs;
 
-    aisLayerGroup = buildAisLayers(hotData, ids, coldMap, settings.appearance.ais, uploadTs, settings.targetFps, ais.selectedIndex);
+    aisLayerGroup = buildAisLayers(hotData, ids, coldMap, settings.appearance.ais, uploadTs, settings.targetFps);
     flushLayers();
   });
 

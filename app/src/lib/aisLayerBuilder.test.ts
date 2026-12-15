@@ -44,7 +44,7 @@ function build(vessels: TestVessel[], ap: AppearanceSettings['ais'] = AP): Map<s
     hot[b + AIS_F_AGE] = 0;
     if (v.cold) coldMap.set(v.id, { id: v.id, ...v.cold });
   });
-  const layers = buildAisLayers(hot, vessels.map(v => v.id), coldMap, ap, 0, 30, null);
+  const layers = buildAisLayers(hot, vessels.map(v => v.id), coldMap, ap, 0, 30);
   const byId = new Map<string, Layer>();
   for (const l of layers) {
     expect(byId.has(l.id), `duplicate layer id ${l.id}`).toBe(false);

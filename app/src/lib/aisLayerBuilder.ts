@@ -30,7 +30,6 @@ export function buildAisLayers(
   ap: AppearanceSettings['ais'],
   uploadTimestamp: number,
   targetFps: number,
-  _selectedIndex: number | null,
 ): Layer[] {
   const S = AIS_HOT_STRIDE;
   const n = ids.length;
