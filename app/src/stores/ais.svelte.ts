@@ -98,11 +98,6 @@ function createAisStore() {
   let uploadTimestamp = 0;
   /** Persistent cold metadata map — patched on each batch, never fully replaced. */
   const coldMap = new SvelteMap<string, AisColdData>();
-  /**
-   * Bumped whenever coldMap changes independently of hotData (i.e. setInfoCache).
-   * Effects that read coldMap should also read coldVersion to register the dependency.
-   */
-  let coldVersion = $state(0);
   /** ID of the currently selected vessel (null = none). */
   let selectedId = $state<string | null>(null);
   /** Selection phase: 'highlighted' on first click, 'popup' on second. */
@@ -119,7 +114,6 @@ function createAisStore() {
     get ids(): string[] { return ids; },
     get uploadTimestamp(): number { return uploadTimestamp; },
     get coldMap(): Map<string, AisColdData> { return coldMap; },
-    get coldVersion(): number { return coldVersion; },
     get count(): number { return ids.length; },
 
     /**
@@ -149,10 +143,7 @@ function createAisStore() {
       }
     },
 
-    /**
-     * Patch coldMap with REST API vessel info (shipType, dimensions).
-     * Bumps coldVersion so effects re-run even if hotData hasn't changed.
-     */
+    /** Patch coldMap with REST API vessel info (shipType, dimensions). */
     setInfoCache(map: Map<string, VesselInfo>) {
       for (const [id, info] of map) {
         const existing = coldMap.get(id) ?? { id };
@@ -172,7 +163,6 @@ function createAisStore() {
           airHeightM: info.airHeightM ?? existing.airHeightM,
         });
       }
-      coldVersion++;
     },
 
     // -----------------------------------------------------------------------

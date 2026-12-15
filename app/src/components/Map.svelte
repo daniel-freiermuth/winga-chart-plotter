@@ -2384,7 +2384,6 @@
     const hotData = ais.hotData;
     const ids     = ais.ids;
     const coldMap = ais.coldMap;
-    void ais.coldVersion; // register reactive dependency on cold data changes
 
     const S = AIS_HOT_STRIDE;
     const features: GeoJSON.Feature[] = [];
@@ -2429,7 +2428,6 @@
     const hotData  = ais.hotData;
     const ids      = ais.ids;
     const coldMap  = ais.coldMap;
-    void ais.coldVersion; // register reactive dependency on cold data changes
     const now = Date.now();
 
     // The upload timestamp comes from the AIS store — set exactly when a WS
@@ -2459,7 +2457,6 @@
   // same DOM nodes so a click in progress is not lost to a batch arriving mid-press.
   $effect(() => {
     const hotData = ais.hotData;
-    void ais.coldVersion; // REST vessel info (dimensions, type…) can arrive while open
     if (ais.selectionPhase !== 'popup' || !aisPopup || !hotData) return;
     const idx = ais.selectedIndex;
     if (idx === null) return; // target dropped from the snapshot — keep its last data
