@@ -5,15 +5,6 @@
  * The GPU vertex shader in VesselMorphLayer uses the same formulas for smooth animation.
  */
 
-import type { AisTarget } from '../stores/ais.svelte';
-
-/**
- * Return the best epoch-ms timestamp for a target's last position fix.
- */
-export function positionUpdateMs(t: AisTarget): number {
-  return t.lastPositionUpdateMs;
-}
-
 /**
  * Extrapolate a vessel's position forward from its last known position.
  * Uses arc trajectory when ROT ≠ 0 (circular turn), straight line otherwise.
@@ -42,16 +33,3 @@ export function extrapolatePos(
   const mPerDegLon = 111320 * Math.cos(lat * Math.PI / 180);
   return [lon + dEast / mPerDegLon, lat + dNorth / mPerDegLat];
 }
-
-/**
- * Extrapolate a vessel's heading using its rate of turn.
- * Returns heading in radians.
- */
-export function extrapolateHeading(
-  headingRad: number, rotRadPerSec: number,
-  lastSeenMs: number, nowMs: number,
-): number {
-  const dtS = (nowMs - lastSeenMs) / 1000;
-  return headingRad + rotRadPerSec * dtS;
-}
-
