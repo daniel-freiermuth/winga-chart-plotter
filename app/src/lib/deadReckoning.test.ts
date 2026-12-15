@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extrapolateHeading, extrapolatePos } from './deadReckoning';
+import { extrapolatePos } from './deadReckoning';
 
 const M_PER_DEG_LAT = 111320;
 
@@ -38,15 +38,5 @@ describe('extrapolatePos', () => {
     const [lon, lat] = extrapolatePos(0, 0, 0, sog, rot, 0, dtS * 1000);
     expect(lon).toBeCloseTo(R / M_PER_DEG_LAT, 10);
     expect(lat).toBeCloseTo(R / M_PER_DEG_LAT, 10);
-  });
-});
-
-describe('extrapolateHeading', () => {
-  it('advances heading linearly by rate of turn', () => {
-    expect(extrapolateHeading(1, 0.01, 0, 30_000)).toBeCloseTo(1.3, 12);
-  });
-
-  it('keeps heading constant with zero rate of turn', () => {
-    expect(extrapolateHeading(2.5, 0, 0, 120_000)).toBe(2.5);
   });
 });
