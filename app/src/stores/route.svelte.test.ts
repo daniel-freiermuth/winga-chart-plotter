@@ -14,17 +14,21 @@ interface PendingFetch {
   resolve: (body: unknown) => void;
   fail: (status: number, statusText: string) => void;
   reject: (e: Error) => void;
+  signal: AbortSignal | undefined;
 }
 
 let pending: PendingFetch[] = [];
 
-function mockFetch(url: string): Promise<Response> {
+function mockFetch(url: string, init?: RequestInit): Promise<Response> {
   return new Promise<Response>((resolve, reject) => {
+    const signal = init?.signal ?? undefined;
+    signal?.addEventListener('abort', () => { reject(new Error('TimeoutError: signal timed out')); });
     pending.push({
       url,
       resolve: (body) => { resolve({ ok: true, status: 200, statusText: 'OK', json: () => Promise.resolve(body) } as Response); },
       fail: (status, statusText) => { resolve({ ok: false, status, statusText, json: () => Promise.resolve({}) } as Response); },
       reject,
+      signal,
     });
   });
 }
@@ -192,6 +196,63 @@ describe('route.update — stale responses', () => {
     await flush();
     expect(route.error).toBeNull();
     expect(route.geometry).toEqual(line('b'));
+  });
+});
+
+describe('route.update — failed and hung fetches', () => {
+  it('retries a failed fetch while the href stays the same', async () => {
+    route.update(SERVER, course('/resources/routes/a'));
+    pending[0]!.fail(503, 'Service Unavailable');
+    await flush();
+    expect(route.error).toContain('503');
+
+    // App.svelte calls update() with the same href on every own-state message.
+    route.update(SERVER, course('/resources/routes/a'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(pending.length).toBeGreaterThan(1);
+    expect(pending.at(-1)!.url).toBe('http://sk/signalk/v2/api/resources/routes/a');
+
+    pending.at(-1)!.resolve(line('a'));
+    await flush();
+    expect(route.geometry).toEqual(line('a'));
+    expect(route.error).toBeNull();
+    expect(route.loading).toBe(false);
+  });
+
+  it('a hung fetch is aborted by its deadline and retried', async () => {
+    route.update(SERVER, course('/resources/routes/a'));
+    const signal = pending[0]!.signal;
+    expect(signal).toBeDefined();
+    // AbortSignal.timeout is not driven by fake timers — abort it directly.
+    signal!.dispatchEvent(new Event('abort'));
+    await flush();
+    expect(route.loading).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(pending.length).toBeGreaterThan(1);
+    pending.at(-1)!.resolve(line('a'));
+    await flush();
+    expect(route.geometry).toEqual(line('a'));
+  });
+
+  it('a pending retry is cancelled by clear() and by an href change', async () => {
+    route.update(SERVER, course('/resources/routes/a'));
+    pending[0]!.reject(new Error('network down'));
+    await flush();
+    route.clear();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(pending).toHaveLength(1);
+
+    route.update(SERVER, course('/resources/routes/a'));
+    pending[1]!.reject(new Error('network down'));
+    await flush();
+    route.update(SERVER, course('/resources/routes/b'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(pending.map(p => p.url)).toEqual([
+      'http://sk/signalk/v2/api/resources/routes/a',
+      'http://sk/signalk/v2/api/resources/routes/a',
+      'http://sk/signalk/v2/api/resources/routes/b',
+    ]);
   });
 });
 

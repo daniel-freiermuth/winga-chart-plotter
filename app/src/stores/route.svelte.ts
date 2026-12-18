@@ -34,6 +34,20 @@ let _error:         string | null               = $state(null);
 /** Bumped by `clear()` and on every href change, so a superseded geometry fetch can't land. */
 let _fetchGen = 0;
 
+/** A wedged server must fail the request, not hold it open forever — without
+ *  a deadline the retry below never gets a chance to run. */
+const FETCH_TIMEOUT_MS = 10_000;
+const RETRY_BASE_MS    = 2_000;
+const RETRY_MAX_MS     = 30_000;
+// A failed fetch retries by itself with backoff: update() only fetches on an
+// href change, and the server keeps the same href for the whole passage.
+let _retryTimer: ReturnType<typeof setTimeout> | null = null;
+let _retryDelay = RETRY_BASE_MS;
+
+function clearRetry(): void {
+  if (_retryTimer !== null) { clearTimeout(_retryTimer); _retryTimer = null; }
+}
+
 /**
  * Fetch a route GeoJSON from the Signal K REST API.
  * Handles the SK resource envelope (`.feature`) as well as bare GeoJSON.
@@ -55,7 +69,7 @@ async function fetchRouteGeometry(serverBase: string, href: string): Promise<Fea
     normHref = `${serverBase}/signalk/v2/api${bare}`;
   }
   console.debug('[route] fetching geometry from', normHref);
-  const res = await fetch(normHref);
+  const res = await fetch(normHref, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`Route fetch failed: ${String(res.status)} ${res.statusText}`);
 
   // Type represents the various SK server response formats for a route resource.
@@ -85,16 +99,23 @@ async function fetchRouteGeometry(serverBase: string, href: string): Promise<Fea
 }
 
 function loadGeometry(serverBase: string, href: string): void {
+  clearRetry();
   const gen = ++_fetchGen;
   _loading = true;
   fetchRouteGeometry(serverBase, href)
     .then(geo => {
       if (gen !== _fetchGen) { console.debug('[route] discarding stale geometry'); return; }
-      _geometry = geo; _loading = false; console.debug('[route] geometry loaded:', !!geo);
+      _retryDelay = RETRY_BASE_MS;
+      _geometry = geo; _error = null; _loading = false; console.debug('[route] geometry loaded:', !!geo);
     })
     .catch((e: unknown) => {
       if (gen !== _fetchGen) return;
       _error = String(e); _loading = false; console.warn('[route] fetch error:', e);
+      _retryTimer = setTimeout(() => {
+        _retryTimer = null;
+        if (gen === _fetchGen) loadGeometry(serverBase, href);
+      }, _retryDelay);
+      _retryDelay = Math.min(_retryDelay * 2, RETRY_MAX_MS);
     });
 }
 
@@ -135,6 +156,8 @@ function createRoute() {
       }
 
       if (newHref !== _activeHref) {
+        clearRetry();
+        _retryDelay = RETRY_BASE_MS;
         _activeHref = newHref;
         _geometry   = null;
         _error      = null;
@@ -157,6 +180,8 @@ function createRoute() {
     },
 
     clear(): void {
+      clearRetry();
+      _retryDelay = RETRY_BASE_MS;
       _fetchGen++;
       _nextPoint = _previousPoint = _activeHref = _routeName = _geometry = _error = null;
       _pointIndex = 0;
