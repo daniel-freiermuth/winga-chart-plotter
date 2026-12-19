@@ -34,7 +34,7 @@ async function bootLoggedIn(page: Page, port: number, opts: { split?: boolean } 
       localStorage.setItem('signalk-chart-settings', JSON.stringify({ ...s, paneLayout: 'split' }));
     });
   }
-  // Commands need a login; the mock 404s /auth/validate, so the stored token is kept.
+  // Commands need a login; the mock 404s /skServer/loginStatus, so the stored token is kept.
   await page.addInitScript((serverBase) => {
     localStorage.setItem('sk-auth', JSON.stringify({ serverBase, token: 'e2e-token', username: 'e2e' }));
   }, `http://127.0.0.1:${String(port)}`);

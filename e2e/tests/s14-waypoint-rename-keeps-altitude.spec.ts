@@ -37,7 +37,7 @@ test('renaming a waypoint keeps its stored position and altitude', async ({ page
     sk.restRoutes.set(`${WAYPOINTS_PATH}/${UUID}`, entry);
 
     await seedApp(page, { port });
-    // Renaming needs a login; the mock 404s /auth/validate, so the stored token is kept.
+    // Renaming needs a login; the mock 404s /skServer/loginStatus, so the stored token is kept.
     await page.addInitScript((serverBase) => {
       localStorage.setItem('sk-auth', JSON.stringify({ serverBase, token: 'e2e-token', username: 'e2e' }));
     }, `http://127.0.0.1:${String(port)}`);
